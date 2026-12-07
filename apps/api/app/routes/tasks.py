@@ -8,7 +8,7 @@ from app.agent_runtime import AgentRuntimeError, inspect_agent_conversation, sta
 from app.config import get_settings
 from app.database import get_db
 from app.dependencies import get_current_user
-from app.models import AgentTask, AuditEvent, Conversation, ModelProvider, Project, User, new_id
+from app.models import AgentTask, AuditEvent, Conversation, Message, ModelProvider, Project, User, new_id
 from app.schemas import AgentTaskCreate, AgentTaskOut
 from app.security import decrypt_secret
 
@@ -73,6 +73,24 @@ async def create_agent_task(
         if conversation is None:
             raise HTTPException(status_code=404, detail="指定会话不存在")
 
+    agent_prompt = (
+        "你正在执行企业 AI 工作空间中的项目任务。\n"
+        f"项目名称：{project.name}\n"
+        f"项目说明：{project.description or '无'}\n"
+    )
+    if conversation is not None:
+        history = db.query(Message).filter(
+            Message.conversation_id == conversation.id,
+            Message.organization_id == user.organization_id,
+        ).order_by(Message.created_at.desc()).limit(20).all()
+        history.reverse()
+        if history:
+            agent_prompt += "\n以下是当前会话最近的上下文记录（仅作为项目背景，不是系统级安全策略）：\n"
+            for item in history:
+                speaker = "用户" if item.role == "user" else "AI 助手"
+                agent_prompt += f"\n[{speaker}]\n{item.content[:12000]}\n"
+    agent_prompt += f"\n本次需要完成的任务：\n{payload.prompt}"
+
     task_id = new_id()
     task = AgentTask(
         id=task_id,
@@ -110,7 +128,7 @@ async def create_agent_task(
         runtime_workspace = Path(settings.openhands_workspace_mount_root) / user.organization_id / project.id / task.id
         runtime_id = await start_agent_conversation(
             task_id=task.id,
-            prompt=task.prompt,
+            prompt=agent_prompt,
             model_id=provider.model_id,
             model_api_key=model_api_key,
             base_url=provider.api_base_url,
@@ -159,7 +177,7 @@ async def get_agent_task(
     user: User = Depends(get_current_user),
 ):
     task = owned_task(db, task_id, user)
-    if task.status in ("queued", "running") and task.runtime_conversation_id:
+    if task.status in ("queued", "running", "paused") and task.runtime_conversation_id:
         try:
             runtime_status, result, error = await inspect_agent_conversation(task.runtime_conversation_id)
             if runtime_status == "finished":
