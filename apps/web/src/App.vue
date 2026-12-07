@@ -128,10 +128,12 @@ async function sendMessage() {
   try {
     if (!activeConversationId.value) await newConversation()
     if (!activeConversationId.value) throw new Error('无法创建会话')
-    const message = await request<Message>(`/api/v1/conversations/${activeConversationId.value}/messages`, {
+    const turn = await request<{ user_message: Message; assistant_message: Message | null; warning: string | null; model: string | null }>(`/api/v1/conversations/${activeConversationId.value}/chat`, {
       method: 'POST', body: JSON.stringify({ content })
     })
-    messages.value.push(message)
+    messages.value.push(turn.user_message)
+    if (turn.assistant_message) messages.value.push(turn.assistant_message)
+    pageError.value = turn.warning || ''
     prompt.value = ''
   } catch (error) { pageError.value = error instanceof Error ? error.message : '消息保存失败' }
   finally { busy.value = false }
@@ -206,7 +208,7 @@ onMounted(async () => {
           <div class="message-list" v-if="messages.length">
             <div v-for="message in messages" :key="message.id" class="message-row" :class="message.role"><div class="message-avatar">{{ message.role === 'user' ? user?.display_name?.slice(0,1) : 'AI' }}</div><div class="message-body"><div class="message-role">{{ message.role === 'user' ? '我' : 'AI 助手' }}</div><div class="message-content">{{ message.content }}</div><div class="message-meta">{{ new Date(message.created_at).toLocaleString() }} · {{ message.status === 'received' ? '已保存' : message.status }}</div></div></div>
           </div>
-          <div v-else class="chat-empty"><div class="chat-symbol"><Bot :size="27" /></div><h2>今天想完成什么任务？</h2><p>先把目标告诉我。当前已支持项目、会话和消息持久化；Agent 真实执行与模型回复正在接入。</p></div>
+          <div v-else class="chat-empty"><div class="chat-symbol"><Bot :size="27" /></div><h2>今天想完成什么任务？</h2><p>先把目标告诉我。配置默认对话模型后即可进行多轮 AI 对话；Agent 工具执行能力正在接入。</p></div>
           <div class="composer"><div class="composer-tools"><span class="context-pill"><FolderKanban :size="13" />{{ activeProject.name }}</span><span class="composer-hint">消息会保存到当前项目会话</span></div><textarea v-model="prompt" rows="2" placeholder="描述你想完成的工作……" @keydown.ctrl.enter.prevent="sendMessage" /><div class="composer-footer"><div class="attach-actions"><button disabled title="下一阶段接入"><Paperclip :size="16" />添加文件</button><button disabled title="下一阶段接入"><Database :size="16" />关联数据源</button></div><button class="send-button" :disabled="!prompt.trim() || busy" @click="sendMessage"><span>{{ busy ? '保存中' : '发送消息' }}</span><ArrowUp :size="16" /></button></div></div>
         </div>
         <div class="section-heading"><div><h3>项目会话</h3><span>当前项目的历史会话</span></div></div>
