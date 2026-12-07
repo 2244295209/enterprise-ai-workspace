@@ -1,0 +1,3 @@
+[submodule "vendor/soybean-admin"]
+	path = vendor/soybean-admin
+	url = https://github.com/soybeanjs/soybean-admin.git
