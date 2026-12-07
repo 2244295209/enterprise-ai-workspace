@@ -81,7 +81,7 @@ def create_model_config(payload: ModelProviderCreate, db: Session = Depends(get_
 def update_model_config(provider_id: str, payload: ModelProviderUpdate, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     require_admin(user)
     item = provider_for_org(db, provider_id, user)
-    values = payload.model_dump(exclude_unset=True)
+    values = payload.model_dump(exclude_unset=True, exclude_none=True)
     api_key = values.pop("api_key", None)
     if api_key:
         try:
