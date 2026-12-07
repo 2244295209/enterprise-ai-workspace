@@ -1,0 +1,15 @@
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+node_modules/
+dist/
+.vite/
+target/
+.env
+!.env.example
+data/
+storage/
+*.sqlite3
+.DS_Store
+Thumbs.db
