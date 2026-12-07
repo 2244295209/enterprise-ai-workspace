@@ -19,4 +19,4 @@
 - 本地开发配置只用于开发，生产环境必须使用独立密钥与安全存储。
 
 ## Agent 引擎策略
-首选评估 OpenHands 的运行时、沙箱与事件流集成方式。平台通过 Agent 运行时适配器隔离具体引擎，后续可替换或增加专用数据分析 Agent。
+已接入 OpenHands Software Agent SDK Agent Server：平台通过受保护的 REST API 创建 Agent conversation，使用独立 Docker conversation runtime 和每任务独立工作目录。平台 PostgreSQL 保存任务生命周期和运行时会话 ID。后续需补事件流、暂停/恢复/取消、审批，以及产物同步。
