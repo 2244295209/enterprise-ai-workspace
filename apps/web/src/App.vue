@@ -135,8 +135,9 @@ async function loadConversations() {
 }
 
 async function loadAgentTasks() {
-  if (!activeProjectId.value) { agentTasks.value = []; return }
+  if (!activeProjectId.value) { agentTasks.value = []; taskArtifacts.value = {}; return }
   agentTasks.value = await request<AgentTask[]>('/api/v1/projects/' + activeProjectId.value + '/tasks')
+  await Promise.all(agentTasks.value.filter(task => task.status === 'completed').map(task => loadTaskArtifacts(task.id)))
 }
 
 async function loadTaskArtifacts(id: string) {
