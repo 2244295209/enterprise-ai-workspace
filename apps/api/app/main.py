@@ -2,13 +2,14 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from app.config import get_settings
 from app.database import init_db
-from app.routes import auth, models, workspace
+from app.routes import auth, models, tasks, workspace
 
 settings = get_settings()
 app = FastAPI(title=settings.app_name, version="0.1.0", description="企业级持续上下文 AI Agent 工作平台 API")
 app.include_router(auth.router)
 app.include_router(workspace.router)
 app.include_router(models.router)
+app.include_router(tasks.router)
 
 @app.on_event("startup")
 def startup() -> None:
