@@ -1,0 +1,15 @@
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+from app.config import get_settings
+
+settings = get_settings()
+app = FastAPI(title=settings.app_name, version="0.1.0", description="企业级持续上下文 AI Agent 工作平台 API")
+app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173", "tauri://localhost", "http://tauri.localhost"], allow_credentials=True, allow_methods=["*"], allow_headers=["*"])
+
+@app.get("/health", tags=["系统"])
+async def health():
+    return {"status": "ok", "service": "api", "version": "0.1.0"}
+
+@app.get("/api/v1/system/info", tags=["系统"])
+async def system_info():
+    return {"name": settings.app_name, "environment": settings.app_env, "agent_engine": settings.agent_engine, "features": {"projects": "planned", "persistent_conversations": "planned", "artifacts": "planned", "model_gateway": "adapter-ready"}}
