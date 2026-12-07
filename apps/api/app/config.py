@@ -8,6 +8,7 @@ class Settings(BaseSettings):
     database_url: str = "postgresql+psycopg://workspace:workspace_dev_password@localhost:5432/workspace"
     jwt_secret: str = "development-only-change-me"
     bootstrap_admin_key: str = ""
+    model_encryption_key: str = ""
     jwt_access_token_expire_minutes: int = 60
     litellm_base_url: str = "http://localhost:4000"
     litellm_api_key: str = ""
