@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.database import get_db
+from app.dependencies import get_current_user
 from app.models import Organization, User
 from app.schemas import BootstrapRequest, LoginRequest, TokenOut, UserOut
 from app.security import create_access_token, hash_password, verify_password
@@ -35,3 +36,8 @@ def login(payload: LoginRequest, db: Session = Depends(get_db)):
     if user is None or not user.is_active or not verify_password(payload.password, user.password_hash):
         raise HTTPException(status_code=401, detail="邮箱或密码错误")
     return TokenOut(access_token=create_access_token(user.id, user.organization_id), user=UserOut.model_validate(user))
+
+
+@router.get("/me", response_model=UserOut)
+def me(user: User = Depends(get_current_user)):
+    return user
