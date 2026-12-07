@@ -53,7 +53,7 @@ Set-ExecutionPolicy -Scope Process Bypass
 
 ## 模型供应商配置 API
 
-管理员登录后可使用 Swagger 或管理界面（管理 UI 后续接入）调用：
+管理员登录后可在 Web「模型与设置」弹窗管理，也可通过 Swagger 调用：
 
 - `GET /api/v1/admin/models`：查看本企业模型配置（不返回 API Key）。
 - `POST /api/v1/admin/models`：新增模型，字段包括 `name`、`provider`、`api_base_url`、`model_id`、`model_type`、`api_key`、`enabled`、`is_default`。
@@ -68,7 +68,7 @@ API Key 使用 `MODEL_ENCRYPTION_KEY` 对称加密后存入数据库，密钥本
 
 前端发送消息时调用 `POST /api/v1/conversations/{conversation_id}/chat`。服务端先保存用户消息，再读取本企业启用且设为默认的 chat 模型，解密 API Key，通过 OpenAI-compatible `/chat/completions` 接口生成回复，并把助手回复保存为独立消息。每轮最多携带最近 20 条对话消息；没有默认模型或模型服务失败时，用户消息仍会保留，并返回明确提示。
 
-当前这一层是可用的多轮模型对话，不等同于完整 Agent。SQL/Python/文件/浏览器等工具规划执行、任务状态、审批与产物版本还未接入；助手不会假称已执行这些操作。
+普通聊天接口只负责多轮文本对话，不会自行执行工具。需要执行实际工作时，请使用工作台的「执行任务」按钮启动独立 Agent 任务。企业数据源访问、审批工作流、文件上传与产物版本仍未接入。
 
 ## OpenHands Agent 任务执行
 
