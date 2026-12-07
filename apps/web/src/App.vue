@@ -6,6 +6,7 @@ type User = { id: string; email: string; display_name: string; is_admin: boolean
 type Project = { id: string; name: string; description: string; archived: boolean; created_at: string; updated_at: string }
 type Conversation = { id: string; project_id: string; title: string; created_at: string; updated_at: string }
 type Message = { id: string; conversation_id: string; role: string; content: string; status: string; created_at: string }
+type Artifact = { id: string; task_id: string; name: string; relative_path: string; mime_type: string; size: number; version_number: number; updated_at: string }
 type AgentTask = { id: string; project_id: string; conversation_id: string | null; title: string; prompt: string; status: string; result: string; error: string; created_at: string; started_at: string | null; finished_at: string | null }
 type ModelConfig = { id: string; name: string; provider: string; api_base_url: string; model_id: string; model_type: string; enabled: boolean; is_default: boolean; created_at: string }
 
@@ -20,6 +21,7 @@ const projects = ref<Project[]>([])
 const conversations = ref<Conversation[]>([])
 const messages = ref<Message[]>([])
 const agentTasks = ref<AgentTask[]>([])
+const taskArtifacts = ref<Record<string, Artifact[]>>({})
 let taskPollTimer: ReturnType<typeof setInterval> | null = null
 const activeProjectId = ref('')
 const activeConversationId = ref('')
@@ -135,6 +137,26 @@ async function loadConversations() {
 async function loadAgentTasks() {
   if (!activeProjectId.value) { agentTasks.value = []; return }
   agentTasks.value = await request<AgentTask[]>('/api/v1/projects/' + activeProjectId.value + '/tasks')
+}
+
+async function loadTaskArtifacts(id: string) {
+  try { taskArtifacts.value[id] = await request<Artifact[]>(`/api/v1/tasks/${id}/artifacts`) }
+  catch (error) { pageError.value = error instanceof Error ? error.message : '产物加载失败' }
+}
+
+async function downloadArtifact(item: Artifact) {
+  try {
+    const response = await fetch(`${API}/api/v1/artifacts/${item.id}/download`, {
+      headers: token.value ? { Authorization: `Bearer ${token.value}` } : {}
+    })
+    if (!response.ok) throw new Error('下载失败')
+    const url = URL.createObjectURL(await response.blob())
+    const link = document.createElement('a')
+    link.href = url
+    link.download = item.name
+    link.click()
+    URL.revokeObjectURL(url)
+  } catch (error) { pageError.value = error instanceof Error ? error.message : '下载失败' }
 }
 
 async function refreshAgentTask(id: string) {
@@ -300,7 +322,7 @@ onUnmounted(() => { if (taskPollTimer) clearInterval(taskPollTimer) })
           <div v-else class="chat-empty"><div class="chat-symbol"><Bot :size="27" /></div><h2>今天想完成什么任务？</h2><p>先把目标告诉我。配置默认对话模型后即可进行多轮 AI 对话；Agent 工具执行能力正在接入。</p></div>
           <div class="composer"><div class="composer-tools"><span class="context-pill"><FolderKanban :size="13" />{{ activeProject.name }}</span><span class="composer-hint">消息会保存到当前项目会话</span></div><textarea v-model="prompt" rows="2" placeholder="描述你想完成的工作……" @keydown.ctrl.enter.prevent="sendMessage" /><div class="composer-footer"><div class="attach-actions"><button disabled title="下一阶段接入"><Paperclip :size="16" />添加文件</button><button disabled title="下一阶段接入"><Database :size="16" />关联数据源</button></div><div class="composer-submit-actions"><button class="run-task-button" :disabled="!prompt.trim() || busy" @click="runAgentTask"><Bot :size="15" /><span>执行任务</span></button><button class="send-button" :disabled="!prompt.trim() || busy" @click="sendMessage"><span>{{ busy ? '处理中' : '发送消息' }}</span><ArrowUp :size="16" /></button></div></div></div>
         </div>
-        <div v-if="agentTasks.length" class="task-panel"><div class="section-heading"><div><h3>Agent 任务</h3><span>任务在独立工作目录中执行，状态自动更新</span></div><button class="subtle-button" @click="pollAgentTasks">刷新状态</button></div><div v-for="task in agentTasks" :key="task.id" class="task-card"><div class="task-status" :class="task.status"><span></span>{{ taskStatusLabel(task.status) }}</div><div class="task-card-main"><b>{{ task.title }}</b><small>{{ new Date(task.created_at).toLocaleString() }}</small><p v-if="task.error" class="task-error">{{ task.error }}</p><p v-else-if="task.result" class="task-result">{{ task.result }}</p><p v-else class="task-prompt">{{ task.prompt }}</p></div><button class="task-refresh" @click="refreshAgentTask(task.id)">刷新</button></div></div>
+        <div v-if="agentTasks.length" class="task-panel"><div class="section-heading"><div><h3>Agent 任务</h3><span>任务在独立工作目录中执行，状态自动更新</span></div><button class="subtle-button" @click="pollAgentTasks">刷新状态</button></div><div v-for="task in agentTasks" :key="task.id" class="task-card"><div class="task-status" :class="task.status"><span></span>{{ taskStatusLabel(task.status) }}</div><div class="task-card-main"><b>{{ task.title }}</b><small>{{ new Date(task.created_at).toLocaleString() }}</small><p v-if="task.error" class="task-error">{{ task.error }}</p><p v-else-if="task.result" class="task-result">{{ task.result }}</p><p v-else class="task-prompt">{{ task.prompt }}</p></div><div v-if="taskArtifacts[task.id]?.length" class="artifact-list"><div class="artifact-heading"><FileText :size="13" />生成的文件（{{ taskArtifacts[task.id].length }}）</div><div v-for="artifact in taskArtifacts[task.id]" :key="artifact.id" class="artifact-item"><div><b>{{ artifact.name }}</b><small>{{ artifact.relative_path }} · {{ (artifact.size / 1024).toFixed(1) }} KB · V{{ artifact.version_number }}</small></div><button @click="downloadArtifact(artifact)">下载</button></div></div><button class="task-refresh" @click="refreshAgentTask(task.id)">刷新</button></div></div>
         <div class="section-heading"><div><h3>项目会话</h3><span>当前项目的历史会话</span></div></div>
         <div class="conversation-list"><button v-for="conversation in conversations" :key="conversation.id" :class="{ active: activeConversationId === conversation.id }" @click="activeConversationId = conversation.id; loadMessages()"><MessageSquarePlus :size="15" /><span>{{ conversation.title }}</span><small>{{ new Date(conversation.updated_at).toLocaleDateString() }}</small></button><div v-if="!conversations.length" class="conversation-empty">发送第一条消息后会自动创建会话</div></div>
         <div class="notice"><ShieldCheck :size="16" /><span>账号认证与项目数据隔离已启用</span><i>Agent 沙箱任务已接入；数据源授权、产物版本和细粒度权限仍在开发</i></div>
