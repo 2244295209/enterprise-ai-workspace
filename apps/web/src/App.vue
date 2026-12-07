@@ -1,17 +1,214 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
-import { Activity, ArrowUp, Bot, ChevronDown, CircleHelp, Command, Database, FileText, FolderKanban, LayoutDashboard, Paperclip, Plus, Search, Settings2, ShieldCheck, Sparkles, Workflow } from 'lucide-vue-next'
-type Project={id:number;name:string;description:string;updated:string}
-const projects=ref<Project[]>([{id:1,name:'经营分析中心',description:'销售数据分析与经营看板',updated:'刚刚'},{id:2,name:'市场活动复盘',description:'活动预算、费用与转化分析',updated:'昨天'},{id:3,name:'季度经营报告',description:'报告撰写与数据可视化',updated:'周一'}])
-const activeProject=ref(1),prompt=ref(''),sending=ref(false)
-const active=computed(()=>projects.value.find(p=>p.id===activeProject.value)??projects.value[0])
-const suggestions=['分析本月销售表现，找出增长最快的门店','基于上传的 Excel 生成一份经营分析报告','创建一个可交互的销售趋势看板']
-function createProject(){const id=Math.max(0,...projects.value.map(p=>p.id))+1;projects.value.unshift({id,name:'新建项目',description:'尚未添加项目说明',updated:'刚刚'});activeProject.value=id}
-function send(){if(!prompt.value.trim()||sending.value)return;sending.value=true;window.setTimeout(()=>sending.value=false,450)}
+import { computed, onMounted, ref } from 'vue'
+import { Activity, ArrowUp, Bot, ChevronDown, CircleHelp, Database, FileText, FolderKanban, LayoutDashboard, LogOut, MessageSquarePlus, Paperclip, Plus, Search, Settings2, ShieldCheck, Sparkles } from 'lucide-vue-next'
+
+type User = { id: string; email: string; display_name: string; is_admin: boolean }
+type Project = { id: string; name: string; description: string; archived: boolean; created_at: string; updated_at: string }
+type Conversation = { id: string; project_id: string; title: string; created_at: string; updated_at: string }
+type Message = { id: string; conversation_id: string; role: string; content: string; status: string; created_at: string }
+
+const API = import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8000'
+const token = ref(localStorage.getItem('eaiw_access_token') || '')
+const user = ref<User | null>(null)
+const authMode = ref<'login' | 'bootstrap'>('login')
+const authBusy = ref(false)
+const authError = ref('')
+const authForm = ref({ email: '', password: '', bootstrap_key: '', organization_name: '', display_name: '' })
+const projects = ref<Project[]>([])
+const conversations = ref<Conversation[]>([])
+const messages = ref<Message[]>([])
+const activeProjectId = ref('')
+const activeConversationId = ref('')
+const prompt = ref('')
+const busy = ref(false)
+const pageError = ref('')
+const activeProject = computed(() => projects.value.find(p => p.id === activeProjectId.value) ?? null)
+const activeConversation = computed(() => conversations.value.find(c => c.id === activeConversationId.value) ?? null)
+
+async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const headers = new Headers(init.headers)
+  headers.set('Content-Type', 'application/json')
+  if (token.value) headers.set('Authorization', `Bearer ${token.value}`)
+  const response = await fetch(`${API}${path}`, { ...init, headers })
+  const body = await response.json().catch(() => ({}))
+  if (!response.ok) throw new Error(body.detail || `请求失败（${response.status}）`)
+  return body as T
+}
+
+async function authenticate() {
+  authBusy.value = true
+  authError.value = ''
+  try {
+    const path = authMode.value === 'bootstrap' ? '/api/v1/auth/bootstrap' : '/api/v1/auth/login'
+    const payload = authMode.value === 'bootstrap'
+      ? { ...authForm.value }
+      : { email: authForm.value.email, password: authForm.value.password }
+    const result = await request<{ access_token: string; user: User }>(path, { method: 'POST', body: JSON.stringify(payload) })
+    token.value = result.access_token
+    localStorage.setItem('eaiw_access_token', token.value)
+    user.value = result.user
+    await loadProjects()
+  } catch (error) {
+    authError.value = error instanceof Error ? error.message : '登录失败'
+  } finally {
+    authBusy.value = false
+  }
+}
+
+function logout() {
+  token.value = ''
+  user.value = null
+  projects.value = []
+  conversations.value = []
+  messages.value = []
+  localStorage.removeItem('eaiw_access_token')
+}
+
+async function loadProjects() {
+  projects.value = await request<Project[]>('/api/v1/projects')
+  if (!projects.value.some(p => p.id === activeProjectId.value)) {
+    activeProjectId.value = projects.value[0]?.id || ''
+  }
+  if (activeProjectId.value) await loadConversations()
+}
+
+async function loadConversations() {
+  if (!activeProjectId.value) return
+  conversations.value = await request<Conversation[]>(`/api/v1/projects/${activeProjectId.value}/conversations`)
+  if (!conversations.value.some(c => c.id === activeConversationId.value)) {
+    activeConversationId.value = conversations.value[0]?.id || ''
+  }
+  if (activeConversationId.value) await loadMessages()
+  else messages.value = []
+}
+
+async function loadMessages() {
+  if (!activeConversationId.value) return
+  messages.value = await request<Message[]>(`/api/v1/conversations/${activeConversationId.value}/messages`)
+}
+
+async function selectProject(id: string) {
+  activeProjectId.value = id
+  activeConversationId.value = ''
+  pageError.value = ''
+  try { await loadConversations() } catch (error) { pageError.value = error instanceof Error ? error.message : '加载会话失败' }
+}
+
+async function createProject() {
+  const name = window.prompt('请输入项目名称')
+  if (!name?.trim()) return
+  try {
+    const project = await request<Project>('/api/v1/projects', { method: 'POST', body: JSON.stringify({ name: name.trim(), description: '' }) })
+    projects.value.unshift(project)
+    await selectProject(project.id)
+  } catch (error) { pageError.value = error instanceof Error ? error.message : '创建项目失败' }
+}
+
+async function newConversation() {
+  if (!activeProjectId.value) return
+  try {
+    const conversation = await request<Conversation>(`/api/v1/projects/${activeProjectId.value}/conversations`, {
+      method: 'POST', body: JSON.stringify({ title: '新会话' })
+    })
+    conversations.value.unshift(conversation)
+    activeConversationId.value = conversation.id
+    messages.value = []
+  } catch (error) { pageError.value = error instanceof Error ? error.message : '创建会话失败' }
+}
+
+async function sendMessage() {
+  const content = prompt.value.trim()
+  if (!content || busy.value || !activeProjectId.value) return
+  busy.value = true
+  pageError.value = ''
+  try {
+    if (!activeConversationId.value) await newConversation()
+    if (!activeConversationId.value) throw new Error('无法创建会话')
+    const message = await request<Message>(`/api/v1/conversations/${activeConversationId.value}/messages`, {
+      method: 'POST', body: JSON.stringify({ content })
+    })
+    messages.value.push(message)
+    prompt.value = ''
+  } catch (error) { pageError.value = error instanceof Error ? error.message : '消息保存失败' }
+  finally { busy.value = false }
+}
+
+onMounted(async () => {
+  if (!token.value) return
+  try {
+    user.value = await request<User>('/api/v1/auth/me')
+    await loadProjects()
+  } catch {
+    logout()
+  }
+})
 </script>
+
 <template>
-<n-config-provider><div class="shell"><aside class="sidebar"><div class="brand"><div class="brand-mark"><Sparkles :size="19"/></div><div><strong>智序 AI</strong><span>企业智能工作空间</span></div></div><button class="workspace-switch"><div class="workspace-avatar">企</div><div class="workspace-copy"><b>企业工作区</b><small>标准工作空间</small></div><ChevronDown :size="15"/></button><div class="nav-label">工作空间</div><button class="nav-item selected"><LayoutDashboard :size="17"/>工作台</button><button class="nav-item"><FolderKanban :size="17"/>全部项目</button><button class="nav-item"><Activity :size="17"/>任务运行</button><div class="project-heading"><span>最近项目</span><button aria-label="新建项目" @click="createProject"><Plus :size="16"/></button></div><div class="project-list"><button v-for="project in projects" :key="project.id" class="project-item" :class="{active:activeProject===project.id}" @click="activeProject=project.id"><span class="project-dot"/><span class="project-text"><b>{{project.name}}</b><small>{{project.updated}} · {{project.description}}</small></span></button></div><div class="sidebar-bottom"><button class="nav-item"><Database :size="17"/>数据源</button><button class="nav-item"><ShieldCheck :size="17"/>安全与权限</button><button class="nav-item"><Settings2 :size="17"/>设置</button><div class="user-card"><div class="user-avatar">管</div><div><b>工作区管理员</b><small>管理员账户</small></div><ChevronDown :size="15"/></div></div></aside>
-<main class="main"><header class="topbar"><div class="breadcrumbs"><span>工作台</span><span class="slash">/</span><b>{{active.name}}</b></div><div class="top-actions"><button class="icon-button"><Search :size="17"/></button><button class="help-button"><CircleHelp :size="16"/>帮助中心</button><div class="top-avatar">管</div></div></header><section class="content"><div class="welcome-row"><div><div class="eyebrow"><span class="pulse"/> YOUR AI WORKSPACE</div><h1>让工作，从想法开始。</h1><p>在一个持续协作的空间里，分析数据、探索问题、创建内容，让 AI 帮你把事情真正做完。</p></div><div class="welcome-art"><div class="art-orbit orbit-one"/><div class="art-orbit orbit-two"/><div class="art-core"><Sparkles :size="28"/></div><span class="art-node node-one"><Database :size="15"/></span><span class="art-node node-two"><FileText :size="15"/></span><span class="art-node node-three"><Workflow :size="15"/></span></div></div>
-<div class="workbench"><div class="workbench-head"><div class="project-icon"><FolderKanban :size="18"/></div><div class="project-meta"><b>{{active.name}}</b><span>{{active.description}}</span></div><button class="subtle-button">项目设置 <ChevronDown :size="14"/></button></div><div class="chat-empty"><div class="chat-symbol"><Bot :size="27"/></div><h2>今天想完成什么任务？</h2><p>直接告诉 AI 你的目标。它会理解上下文、规划步骤，并在授权范围内调用工具完成工作。</p></div><div class="suggestions"><button v-for="item in suggestions" :key="item" @click="prompt=item"><Sparkles :size="14"/>{{item}}</button></div><div class="composer"><div class="composer-tools"><span class="context-pill"><Command :size="13"/>{{active.name}}</span><span class="composer-hint">AI 将根据项目上下文持续协作</span></div><textarea v-model="prompt" rows="2" placeholder="描述你想完成的工作……（例如：分析上传的数据并制作交互式看板）" @keydown.ctrl.enter.prevent="send"/><div class="composer-footer"><div class="attach-actions"><button><Paperclip :size="16"/>添加文件</button><button><Database :size="16"/>关联数据源</button><button><Bot :size="16"/>自动选择模型</button></div><button class="send-button" :disabled="!prompt.trim()||sending" @click="send"><span>{{sending?'准备中':'开始任务'}}</span><ArrowUp :size="16"/></button></div></div></div>
-<div class="section-heading"><div><h3>继续你的工作</h3><span>最近访问的项目</span></div><button>查看全部 <ChevronDown :size="14"/></button></div><div class="project-cards"><button v-for="project in projects" :key="project.id" class="project-card" @click="activeProject=project.id"><div class="card-icon"><FileText :size="17"/></div><div class="card-title">{{project.name}}</div><div class="card-desc">{{project.description}}</div><div class="card-foot"><span>{{project.updated}}更新</span><span>打开项目 ↗</span></div></button></div><div class="notice"><ShieldCheck :size="16"/><span>企业数据安全保护已启用</span><i>数据访问遵循管理员配置的权限策略</i></div></section></main></div></n-config-provider>
+  <div v-if="!token" class="auth-page">
+    <div class="auth-brand"><div class="brand-mark"><Sparkles :size="20" /></div><div><strong>智序 AI</strong><span>企业智能工作空间</span></div></div>
+    <div class="auth-card">
+      <div class="auth-icon"><ShieldCheck :size="23" /></div>
+      <div class="auth-eyebrow">ENTERPRISE AI WORKSPACE</div>
+      <h1>{{ authMode === 'login' ? '欢迎回来' : '初始化企业工作区' }}</h1>
+      <p>{{ authMode === 'login' ? '登录后继续你的项目与 AI 工作。' : '首次部署时创建企业和首位管理员账号。' }}</p>
+      <form @submit.prevent="authenticate">
+        <template v-if="authMode === 'bootstrap'">
+          <label>企业 / 工作区名称</label><input v-model="authForm.organization_name" required minlength="2" placeholder="例如：某某科技有限公司" />
+          <label>管理员姓名</label><input v-model="authForm.display_name" required placeholder="请输入姓名" />
+          <label>一次性初始化密钥</label><input v-model="authForm.bootstrap_key" required type="password" placeholder="从首次启动脚本输出中获取" />
+        </template>
+        <label>管理员邮箱</label><input v-model="authForm.email" required type="email" autocomplete="username" placeholder="name@company.com" />
+        <label>密码</label><input v-model="authForm.password" required type="password" :minlength="authMode === 'bootstrap' ? 12 : 1" autocomplete="current-password" placeholder="请输入密码" />
+        <div v-if="authError" class="auth-error">{{ authError }}</div>
+        <button class="auth-submit" :disabled="authBusy"><span>{{ authBusy ? '正在验证…' : authMode === 'login' ? '登录工作空间' : '创建企业管理员' }}</span><ArrowUp :size="17" /></button>
+      </form>
+      <button class="auth-switch" @click="authMode = authMode === 'login' ? 'bootstrap' : 'login'; authError = ''">{{ authMode === 'login' ? '首次部署？初始化企业管理员' : '已有账号？返回登录' }}</button>
+      <div class="auth-foot"><ShieldCheck :size="14" />企业数据访问受身份与权限策略保护</div>
+    </div>
+  </div>
+
+  <div v-else class="shell">
+    <aside class="sidebar">
+      <div class="brand"><div class="brand-mark"><Sparkles :size="19" /></div><div><strong>智序 AI</strong><span>企业智能工作空间</span></div></div>
+      <div class="workspace-switch"><div class="workspace-avatar">企</div><div class="workspace-copy"><b>企业工作区</b><small>持续上下文 Agent</small></div><ChevronDown :size="15" /></div>
+      <div class="nav-label">工作空间</div>
+      <button class="nav-item selected"><LayoutDashboard :size="17" />工作台</button>
+      <button class="nav-item"><FolderKanban :size="17" />全部项目</button>
+      <button class="nav-item"><Activity :size="17" />任务运行</button>
+      <div class="project-heading"><span>我的项目</span><button aria-label="新建项目" @click="createProject"><Plus :size="16" /></button></div>
+      <div class="project-list">
+        <button v-for="project in projects" :key="project.id" class="project-item" :class="{ active: activeProjectId === project.id }" @click="selectProject(project.id)">
+          <span class="project-dot"></span><span class="project-text"><b>{{ project.name }}</b><small>{{ project.description || '尚未添加项目说明' }}</small></span>
+        </button>
+        <div v-if="!projects.length" class="empty-project">还没有项目，点击上方 + 创建</div>
+      </div>
+      <div class="sidebar-bottom">
+        <button class="nav-item"><Database :size="17" />数据源（开发中）</button>
+        <button class="nav-item"><ShieldCheck :size="17" />安全与权限</button>
+        <button class="nav-item"><Settings2 :size="17" />设置</button>
+        <div class="user-card"><div class="user-avatar">{{ user?.display_name?.slice(0,1) || '管' }}</div><div><b>{{ user?.display_name }}</b><small>{{ user?.is_admin ? '企业管理员' : '企业成员' }}</small></div><button class="logout-button" title="退出登录" @click="logout"><LogOut :size="15" /></button></div>
+      </div>
+    </aside>
+
+    <main class="main">
+      <header class="topbar"><div class="breadcrumbs"><span>工作台</span><span class="slash">/</span><b>{{ activeProject?.name || '项目' }}</b></div><div class="top-actions"><button class="icon-button"><Search :size="17" /></button><button class="help-button"><CircleHelp :size="16" />帮助中心</button><div class="top-avatar">{{ user?.display_name?.slice(0,1) || '管' }}</div></div></header>
+      <section class="content">
+        <div class="welcome-row"><div><div class="eyebrow"><span class="pulse"></span> YOUR AI WORKSPACE</div><h1>让工作，从想法开始。</h1><p>在一个持续协作的空间里，分析数据、探索问题、创建内容，让 AI 帮你把事情真正做完。</p></div><div class="welcome-art"><div class="art-orbit orbit-one"></div><div class="art-orbit orbit-two"></div><div class="art-core"><Sparkles :size="28" /></div><span class="art-node node-one"><Database :size="15" /></span><span class="art-node node-two"><FileText :size="15" /></span></div></div>
+        <div v-if="pageError" class="page-error">{{ pageError }}</div>
+        <div v-if="!activeProject" class="workbench empty-workbench"><div class="chat-symbol"><FolderKanban :size="27" /></div><h2>创建你的第一个项目</h2><p>项目将保存后续对话、任务、文件和产物。</p><button class="primary-action" @click="createProject"><Plus :size="16" />新建项目</button></div>
+        <div v-else class="workbench">
+          <div class="workbench-head"><div class="project-icon"><FolderKanban :size="18" /></div><div class="project-meta"><b>{{ activeProject.name }}</b><span>{{ activeProject.description || '项目会话与工作记录保存在企业工作区' }}</span></div><button class="subtle-button" @click="newConversation"><MessageSquarePlus :size="14" />新建会话</button></div>
+          <div class="message-list" v-if="messages.length">
+            <div v-for="message in messages" :key="message.id" class="message-row" :class="message.role"><div class="message-avatar">{{ message.role === 'user' ? user?.display_name?.slice(0,1) : 'AI' }}</div><div class="message-body"><div class="message-role">{{ message.role === 'user' ? '我' : 'AI 助手' }}</div><div class="message-content">{{ message.content }}</div><div class="message-meta">{{ new Date(message.created_at).toLocaleString() }} · {{ message.status === 'received' ? '已保存' : message.status }}</div></div></div>
+          </div>
+          <div v-else class="chat-empty"><div class="chat-symbol"><Bot :size="27" /></div><h2>今天想完成什么任务？</h2><p>先把目标告诉我。当前已支持项目、会话和消息持久化；Agent 真实执行与模型回复正在接入。</p></div>
+          <div class="composer"><div class="composer-tools"><span class="context-pill"><FolderKanban :size="13" />{{ activeProject.name }}</span><span class="composer-hint">消息会保存到当前项目会话</span></div><textarea v-model="prompt" rows="2" placeholder="描述你想完成的工作……" @keydown.ctrl.enter.prevent="sendMessage" /><div class="composer-footer"><div class="attach-actions"><button disabled title="下一阶段接入"><Paperclip :size="16" />添加文件</button><button disabled title="下一阶段接入"><Database :size="16" />关联数据源</button></div><button class="send-button" :disabled="!prompt.trim() || busy" @click="sendMessage"><span>{{ busy ? '保存中' : '发送消息' }}</span><ArrowUp :size="16" /></button></div></div>
+        </div>
+        <div class="section-heading"><div><h3>项目会话</h3><span>当前项目的历史会话</span></div></div>
+        <div class="conversation-list"><button v-for="conversation in conversations" :key="conversation.id" :class="{ active: activeConversationId === conversation.id }" @click="activeConversationId = conversation.id; loadMessages()"><MessageSquarePlus :size="15" /><span>{{ conversation.title }}</span><small>{{ new Date(conversation.updated_at).toLocaleDateString() }}</small></button><div v-if="!conversations.length" class="conversation-empty">发送第一条消息后会自动创建会话</div></div>
+        <div class="notice"><ShieldCheck :size="16" /><span>账号认证与项目数据隔离已启用</span><i>Agent 执行、数据源授权和细粒度权限仍在开发</i></div>
+      </section>
+    </main>
+  </div>
 </template>
