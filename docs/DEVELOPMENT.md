@@ -50,3 +50,16 @@ Set-ExecutionPolicy -Scope Process Bypass
 ## 当前实现边界
 
 当前已经具备账号初始化/登录、用户身份校验、项目/会话/消息数据库模型及按项目所有者隔离的 API。前端登录/初始化页面、真实模型调用、Agent 执行、文件上传、数据源授权、团队共享与细粒度 RBAC 仍需逐步接入；目前不应把这些未完成部分当成已交付能力。
+
+## 模型供应商配置 API
+
+管理员登录后可使用 Swagger 或管理界面（管理 UI 后续接入）调用：
+
+- `GET /api/v1/admin/models`：查看本企业模型配置（不返回 API Key）。
+- `POST /api/v1/admin/models`：新增模型，字段包括 `name`、`provider`、`api_base_url`、`model_id`、`model_type`、`api_key`、`enabled`、`is_default`。
+- `PATCH /api/v1/admin/models/{id}`：修改配置；仅在传入新 `api_key` 时轮换密钥。
+- `DELETE /api/v1/admin/models/{id}`：删除模型配置。
+- `POST /api/v1/admin/models/{id}/test`：测试 OpenAI-compatible 对话接口连通性。
+- `GET /api/v1/models`：员工获取本企业已启用模型列表，不包含密钥。
+
+API Key 使用 `MODEL_ENCRYPTION_KEY` 对称加密后存入数据库，密钥本身只保存在服务端环境变量。更换加密密钥前必须先完成数据库凭据迁移，否则既有密文将无法解密。当前测试接口只支持 chat 类型的 OpenAI-compatible `/chat/completions`。
