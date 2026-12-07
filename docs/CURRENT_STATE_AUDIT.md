@@ -195,3 +195,18 @@
 - **业务验收通过**：按用户实际操作路径完成端到端测试，并验证权限和异常场景。
 
 只有业务验收通过才可标记“完成”。所有测试必须记录环境、命令或操作路径、结果和失败项。
+
+
+## 7. Soybean Admin 上游工程核查补充（2026-12-07）
+
+已读取当前固定上游 commit 的根 package.json、pnpm-workspace.yaml 和完整 Git tree。该上游不是可直接 npm install 的单一组件包，而是一个完整应用 + workspace packages 的工程：
+
+- 上游版本：`2.3.1`，固定 commit：`61f2e7ff52de4448696f5d0b5ecaf38f171bc2f5`。
+- 包管理器：`pnpm@12.25.1`，要求 Node.js >=20.19.0、pnpm >=10.5.0。
+- 工程工具链：Vite Plus（`vp`）、Vue 3、TypeScript、Naive UI、UnoCSS。
+- 路由：上游 package 声明 Vue Router 5.6.0。
+- 状态：Pinia 4.1.0。
+- workspace packages：`@sa/axios`、`@sa/color`、`@sa/hooks`、`@sa/materials`、`@sa/utils`、`@sa/scripts`、`@sa/uno-preset`。
+- 模板源码包含 layouts、router guards、store、service request、auth hooks、通用组件等完整目录。
+
+**迁移影响：** 不能把当前 apps/web/package.json 简单替换为上游依赖，也不能沿用 npm install 假定 workspace:* 可正常解析。需要把 pnpm workspace、根目录脚本、上游包依赖、业务 app 入口、CI checkout submodules 和 Tauri 路径作为一个整体设计。优先采用真实模板工程结构并把业务模块接入模板的路由/store/request 体系，避免只复制部分 UI 组件造成“套壳”。
