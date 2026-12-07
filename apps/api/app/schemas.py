@@ -1,5 +1,5 @@
 from datetime import datetime
-from pydantic import BaseModel, ConfigDict, EmailStr, Field
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, HttpUrl
 
 
 class BootstrapRequest(BaseModel):
@@ -75,4 +75,39 @@ class MessageOut(BaseModel):
     role: str
     content: str
     status: str
+    created_at: datetime
+
+
+class ModelProviderCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    provider: str = Field(min_length=1, max_length=80)
+    api_base_url: HttpUrl
+    model_id: str = Field(min_length=1, max_length=200)
+    model_type: str = Field(default="chat", pattern="^(chat|embedding|image|video|audio)$")
+    api_key: str = Field(min_length=8, max_length=500)
+    enabled: bool = True
+    is_default: bool = False
+
+
+class ModelProviderUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=120)
+    provider: str | None = Field(default=None, min_length=1, max_length=80)
+    api_base_url: HttpUrl | None = None
+    model_id: str | None = Field(default=None, min_length=1, max_length=200)
+    model_type: str | None = Field(default=None, pattern="^(chat|embedding|image|video|audio)$")
+    api_key: str | None = Field(default=None, min_length=8, max_length=500)
+    enabled: bool | None = None
+    is_default: bool | None = None
+
+
+class ModelProviderOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: str
+    name: str
+    provider: str
+    api_base_url: str
+    model_id: str
+    model_type: str
+    enabled: bool
+    is_default: bool
     created_at: datetime
