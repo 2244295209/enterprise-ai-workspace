@@ -4,7 +4,7 @@
 
 ## 当前阶段
 
-项目正在搭建可运行的基础骨架。首期目标：统一登录与权限、模型配置、项目/会话持久化、Agent 任务执行、文件与产物版本管理，以及 Tauri 2 Windows 桌面封装。
+当前已实现：企业初始化与登录、项目/会话/消息持久化、默认模型配置与多轮对话、OpenHands Agent Server 接入、独立 Docker 任务沙箱、持久化任务状态和 Web 任务面板。文件与产物版本、数据源安全访问、完整 RBAC 和 Windows 安装包仍在开发验证中。
 
 ## 技术路线
 
@@ -27,4 +27,4 @@
 
 ## 开发状态
 
-当前提交为项目初始化基线；后续按可运行、可验证的垂直切片逐步交付，不把未实现功能标成已完成。
+Agent 执行通过 OpenHands Software Agent SDK 的 Agent Server REST API 接入。每个任务请求独立 Docker conversation runtime，任务目录独立挂载；开发环境使用隔离的 Docker-in-Docker daemon，不直接挂载宿主机 Docker socket。请先阅读 `docs/DEVELOPMENT.md` 的安全说明。
