@@ -26,7 +26,7 @@ Set-ExecutionPolicy -Scope Process Bypass
 
 ## 首次初始化管理员
 
-当前提供后端初始化接口（前端初始化表单正在开发中）。启动 API 后可使用 Swagger 的 `POST /api/v1/auth/bootstrap`，提交组织名称、管理员邮箱、显示名称、至少 12 位密码，以及脚本首次生成的 `bootstrap_key`。此接口成功一次后会拒绝再次初始化。登录接口为 `POST /api/v1/auth/login`。
+首次启动 Web 页面可直接初始化企业和管理员。提交组织名称、管理员邮箱、显示名称、至少 12 位密码，以及脚本首次生成的 `bootstrap_key`。此接口成功一次后会拒绝再次初始化。后续使用邮箱和密码登录。
 
 ## 数据库迁移
 
@@ -49,7 +49,7 @@ Set-ExecutionPolicy -Scope Process Bypass
 
 ## 当前实现边界
 
-当前已经具备账号初始化/登录、用户身份校验、项目/会话/消息数据库模型及按项目所有者隔离的 API。前端登录/初始化页面、真实模型调用、Agent 执行、文件上传、数据源授权、团队共享与细粒度 RBAC 仍需逐步接入；目前不应把这些未完成部分当成已交付能力。
+当前已经具备账号初始化/登录、项目/会话/消息持久化、多轮模型对话、管理员模型配置 UI，以及 OpenHands Agent Server 任务适配和任务状态 API。文件上传、产物版本、数据源授权、团队共享与细粒度 RBAC 仍未完成。
 
 ## 模型供应商配置 API
 
@@ -69,3 +69,24 @@ API Key 使用 `MODEL_ENCRYPTION_KEY` 对称加密后存入数据库，密钥本
 前端发送消息时调用 `POST /api/v1/conversations/{conversation_id}/chat`。服务端先保存用户消息，再读取本企业启用且设为默认的 chat 模型，解密 API Key，通过 OpenAI-compatible `/chat/completions` 接口生成回复，并把助手回复保存为独立消息。每轮最多携带最近 20 条对话消息；没有默认模型或模型服务失败时，用户消息仍会保留，并返回明确提示。
 
 当前这一层是可用的多轮模型对话，不等同于完整 Agent。SQL/Python/文件/浏览器等工具规划执行、任务状态、审批与产物版本还未接入；助手不会假称已执行这些操作。
+
+## OpenHands Agent 任务执行
+
+开发启动脚本会通过 Docker Compose 启动 PostgreSQL、OpenHands Agent Server 和独立的 Docker-in-Docker 沙箱守护进程。首次启动需要拉取 OpenHands 与 Docker 镜像，时间取决于网络速度。
+
+- Agent Server API：`http://127.0.0.1:3000`，仅绑定本机回环地址。
+- Agent 工作目录：仓库根目录 `data/agent-workspaces/{organization_id}/{project_id}/{task_id}`。
+- 沙箱：每个任务请求 OpenHands 使用独立 Docker conversation runtime，限制为 2GB 内存、1 CPU，默认关闭浏览器。
+- 模型：使用企业已启用的默认 chat 模型；API Key 由平台解密后通过受保护的本机 Agent Server API 传递。
+- OpenHands 会话密钥和加密密钥由启动脚本随机生成并保存在本机 `.env`；不要删除或随意更换，否则已有会话数据可能无法恢复。
+
+任务 API：
+- `POST /api/v1/projects/{project_id}/tasks`：创建并启动 Agent 任务，JSON 包含 `title`、`prompt`，可选 `conversation_id`。
+- `GET /api/v1/projects/{project_id}/tasks`：列出当前用户在该项目的任务。
+- `GET /api/v1/tasks/{task_id}`：读取任务状态；该请求会向 Agent Server 同步一次最新状态。
+
+Web 工作台的「执行任务」按钮会创建 Agent 任务，任务面板每 4 秒刷新状态。任务上下文会带入当前项目说明及当前会话最近 20 条消息。
+
+**安全边界：** 开发环境的 Docker-in-Docker 服务使用 `privileged` 模式，但不挂载宿主机 Docker socket；它有独立 Docker daemon 和独立数据卷。该方案用于本地开发/验证，仍需把 DinD 所在宿主机视为高权限执行节点。生产环境应将 Agent Server 与沙箱 daemon 部署在专用、隔离的 Worker 主机或集群，设置网络出口策略、资源配额、镜像白名单和审计，不要直接照搬开发 Compose 到生产。
+
+当前 Agent 工具仅启用 Terminal 与 File Editor，任务工作区仅挂载当前任务目录。尚未向 Agent 提供企业数据库凭据、内网数据源、文件中心或审批工具，因此它不能代表平台完成 SQL 数据访问、企业文件库操作或高风险审批。
