@@ -13,7 +13,7 @@ class Settings(BaseSettings):
     agent_engine: str = "openhands"
     openhands_base_url: str = "http://localhost:3000"
     file_storage_root: str = "./data/files"
-    model_config = SettingsConfigDict(env_file=".env", extra="ignore", case_sensitive=False)
+    model_config = SettingsConfigDict(env_file="../../.env", extra="ignore", case_sensitive=False)
 
 
 @lru_cache
