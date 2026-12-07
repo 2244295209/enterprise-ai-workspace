@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { Activity, ArrowUp, Bot, ChevronDown, CircleHelp, Database, FileText, FolderKanban, LayoutDashboard, LogOut, MessageSquarePlus, Paperclip, Plus, Search, Settings2, ShieldCheck, Sparkles } from 'lucide-vue-next'
 
 type User = { id: string; email: string; display_name: string; is_admin: boolean }
 type Project = { id: string; name: string; description: string; archived: boolean; created_at: string; updated_at: string }
 type Conversation = { id: string; project_id: string; title: string; created_at: string; updated_at: string }
 type Message = { id: string; conversation_id: string; role: string; content: string; status: string; created_at: string }
+type AgentTask = { id: string; project_id: string; conversation_id: string | null; title: string; prompt: string; status: string; result: string; error: string; created_at: string; started_at: string | null; finished_at: string | null }
 type ModelConfig = { id: string; name: string; provider: string; api_base_url: string; model_id: string; model_type: string; enabled: boolean; is_default: boolean; created_at: string }
 
 const API = import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8000'
@@ -18,6 +19,8 @@ const authForm = ref({ email: '', password: '', bootstrap_key: '', organization_
 const projects = ref<Project[]>([])
 const conversations = ref<Conversation[]>([])
 const messages = ref<Message[]>([])
+const agentTasks = ref<AgentTask[]>([])
+let taskPollTimer: ReturnType<typeof setInterval> | null = null
 const activeProjectId = ref('')
 const activeConversationId = ref('')
 const prompt = ref('')
@@ -126,6 +129,25 @@ async function loadConversations() {
   }
   if (activeConversationId.value) await loadMessages()
   else messages.value = []
+  await loadAgentTasks()
+}
+
+async function loadAgentTasks() {
+  if (!activeProjectId.value) { agentTasks.value = []; return }
+  agentTasks.value = await request<AgentTask[]>('/api/v1/projects/' + activeProjectId.value + '/tasks')
+}
+
+async function refreshAgentTask(id: string) {
+  try {
+    const task = await request<AgentTask>('/api/v1/tasks/' + id)
+    const index = agentTasks.value.findIndex(item => item.id === id)
+    if (index >= 0) agentTasks.value[index] = task
+  } catch { /* transient polling failures do not erase task history */ }
+}
+
+async function pollAgentTasks() {
+  const running = agentTasks.value.filter(task => ['queued', 'running', 'paused'].includes(task.status))
+  await Promise.all(running.map(task => refreshAgentTask(task.id)))
 }
 
 async function loadMessages() {
@@ -162,6 +184,24 @@ async function newConversation() {
   } catch (error) { pageError.value = error instanceof Error ? error.message : '创建会话失败' }
 }
 
+async function runAgentTask() {
+  const taskPrompt = prompt.value.trim()
+  if (!taskPrompt || busy.value || !activeProjectId.value) return
+  busy.value = true
+  pageError.value = ''
+  try {
+    if (!activeConversationId.value) await newConversation()
+    const task = await request<AgentTask>('/api/v1/projects/' + activeProjectId.value + '/tasks', {
+      method: 'POST',
+      body: JSON.stringify({ title: taskPrompt.slice(0, 80), prompt: taskPrompt, conversation_id: activeConversationId.value || null })
+    })
+    agentTasks.value.unshift(task)
+    prompt.value = ''
+    if (task.status === 'failed') pageError.value = task.error || 'Agent 任务启动失败'
+  } catch (error) { pageError.value = error instanceof Error ? error.message : 'Agent 任务创建失败' }
+  finally { busy.value = false }
+}
+
 async function sendMessage() {
   const content = prompt.value.trim()
   if (!content || busy.value || !activeProjectId.value) return
@@ -182,6 +222,7 @@ async function sendMessage() {
 }
 
 onMounted(async () => {
+  taskPollTimer = setInterval(() => { if (token.value) void pollAgentTasks() }, 4000)
   if (!token.value) return
   try {
     user.value = await request<User>('/api/v1/auth/me')
@@ -190,6 +231,7 @@ onMounted(async () => {
     logout()
   }
 })
+onUnmounted(() => { if (taskPollTimer) clearInterval(taskPollTimer) })
 </script>
 
 <template>
@@ -251,8 +293,9 @@ onMounted(async () => {
             <div v-for="message in messages" :key="message.id" class="message-row" :class="message.role"><div class="message-avatar">{{ message.role === 'user' ? user?.display_name?.slice(0,1) : 'AI' }}</div><div class="message-body"><div class="message-role">{{ message.role === 'user' ? '我' : 'AI 助手' }}</div><div class="message-content">{{ message.content }}</div><div class="message-meta">{{ new Date(message.created_at).toLocaleString() }} · {{ message.status === 'received' ? '已保存' : message.status }}</div></div></div>
           </div>
           <div v-else class="chat-empty"><div class="chat-symbol"><Bot :size="27" /></div><h2>今天想完成什么任务？</h2><p>先把目标告诉我。配置默认对话模型后即可进行多轮 AI 对话；Agent 工具执行能力正在接入。</p></div>
-          <div class="composer"><div class="composer-tools"><span class="context-pill"><FolderKanban :size="13" />{{ activeProject.name }}</span><span class="composer-hint">消息会保存到当前项目会话</span></div><textarea v-model="prompt" rows="2" placeholder="描述你想完成的工作……" @keydown.ctrl.enter.prevent="sendMessage" /><div class="composer-footer"><div class="attach-actions"><button disabled title="下一阶段接入"><Paperclip :size="16" />添加文件</button><button disabled title="下一阶段接入"><Database :size="16" />关联数据源</button></div><button class="send-button" :disabled="!prompt.trim() || busy" @click="sendMessage"><span>{{ busy ? '保存中' : '发送消息' }}</span><ArrowUp :size="16" /></button></div></div>
+          <div class="composer"><div class="composer-tools"><span class="context-pill"><FolderKanban :size="13" />{{ activeProject.name }}</span><span class="composer-hint">消息会保存到当前项目会话</span></div><textarea v-model="prompt" rows="2" placeholder="描述你想完成的工作……" @keydown.ctrl.enter.prevent="sendMessage" /><div class="composer-footer"><div class="attach-actions"><button disabled title="下一阶段接入"><Paperclip :size="16" />添加文件</button><button disabled title="下一阶段接入"><Database :size="16" />关联数据源</button></div><div class="composer-submit-actions"><button class="run-task-button" :disabled="!prompt.trim() || busy" @click="runAgentTask"><Bot :size="15" /><span>执行任务</span></button><button class="send-button" :disabled="!prompt.trim() || busy" @click="sendMessage"><span>{{ busy ? '处理中' : '发送消息' }}</span><ArrowUp :size="16" /></button></div></div></div>
         </div>
+        <div v-if="agentTasks.length" class="task-panel"><div class="section-heading"><div><h3>Agent 任务</h3><span>任务在独立工作目录中执行，状态自动更新</span></div><button class="subtle-button" @click="pollAgentTasks">刷新状态</button></div><div v-for="task in agentTasks" :key="task.id" class="task-card"><div class="task-status" :class="task.status"><span></span>{{ ({ queued: '排队中', running: '执行中', paused: '已暂停', completed: '已完成', failed: '失败' } as Record<string,string>)[task.status] || task.status }}</div><div class="task-card-main"><b>{{ task.title }}</b><small>{{ new Date(task.created_at).toLocaleString() }}</small><p v-if="task.error" class="task-error">{{ task.error }}</p><p v-else-if="task.result" class="task-result">{{ task.result }}</p><p v-else class="task-prompt">{{ task.prompt }}</p></div><button class="task-refresh" @click="refreshAgentTask(task.id)">刷新</button></div></div>
         <div class="section-heading"><div><h3>项目会话</h3><span>当前项目的历史会话</span></div></div>
         <div class="conversation-list"><button v-for="conversation in conversations" :key="conversation.id" :class="{ active: activeConversationId === conversation.id }" @click="activeConversationId = conversation.id; loadMessages()"><MessageSquarePlus :size="15" /><span>{{ conversation.title }}</span><small>{{ new Date(conversation.updated_at).toLocaleDateString() }}</small></button><div v-if="!conversations.length" class="conversation-empty">发送第一条消息后会自动创建会话</div></div>
         <div class="notice"><ShieldCheck :size="16" /><span>账号认证与项目数据隔离已启用</span><i>Agent 执行、数据源授权和细粒度权限仍在开发</i></div>
