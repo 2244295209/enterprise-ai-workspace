@@ -6,7 +6,15 @@ from app.routes import auth, workspace
 
 settings = get_settings()
 app = FastAPI(title=settings.app_name, version="0.1.0", description="企业级持续上下文 AI Agent 工作平台 API")
-app.include_router(auth.router)\napp.include_router(workspace.router)\n\n@app.on_event("startup")\ndef startup() -> None:\n    if settings.app_env == "development":\n        init_db()\n\napp.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173", "tauri://localhost", "http://tauri.localhost"], allow_credentials=True, allow_methods=["*"], allow_headers=["*"])
+app.include_router(auth.router)
+app.include_router(workspace.router)
+
+@app.on_event("startup")
+def startup() -> None:
+    if settings.app_env == "development":
+        init_db()
+
+app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173", "tauri://localhost", "http://tauri.localhost"], allow_credentials=True, allow_methods=["*"], allow_headers=["*"])
 
 @app.get("/health", tags=["系统"])
 async def health():
