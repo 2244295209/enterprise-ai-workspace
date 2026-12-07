@@ -184,7 +184,7 @@ async function newConversation() {
   } catch (error) { pageError.value = error instanceof Error ? error.message : '创建会话失败' }
 }
 
-async function runAgentTask() {
+function taskStatusLabel(status: string) {\n  const labels: Record<string, string> = { queued: '排队中', running: '执行中', paused: '已暂停', completed: '已完成', failed: '失败' }\n  return labels[status] || status\n}\n\nasync function runAgentTask() {
   const taskPrompt = prompt.value.trim()
   if (!taskPrompt || busy.value || !activeProjectId.value) return
   busy.value = true
@@ -295,10 +295,10 @@ onUnmounted(() => { if (taskPollTimer) clearInterval(taskPollTimer) })
           <div v-else class="chat-empty"><div class="chat-symbol"><Bot :size="27" /></div><h2>今天想完成什么任务？</h2><p>先把目标告诉我。配置默认对话模型后即可进行多轮 AI 对话；Agent 工具执行能力正在接入。</p></div>
           <div class="composer"><div class="composer-tools"><span class="context-pill"><FolderKanban :size="13" />{{ activeProject.name }}</span><span class="composer-hint">消息会保存到当前项目会话</span></div><textarea v-model="prompt" rows="2" placeholder="描述你想完成的工作……" @keydown.ctrl.enter.prevent="sendMessage" /><div class="composer-footer"><div class="attach-actions"><button disabled title="下一阶段接入"><Paperclip :size="16" />添加文件</button><button disabled title="下一阶段接入"><Database :size="16" />关联数据源</button></div><div class="composer-submit-actions"><button class="run-task-button" :disabled="!prompt.trim() || busy" @click="runAgentTask"><Bot :size="15" /><span>执行任务</span></button><button class="send-button" :disabled="!prompt.trim() || busy" @click="sendMessage"><span>{{ busy ? '处理中' : '发送消息' }}</span><ArrowUp :size="16" /></button></div></div></div>
         </div>
-        <div v-if="agentTasks.length" class="task-panel"><div class="section-heading"><div><h3>Agent 任务</h3><span>任务在独立工作目录中执行，状态自动更新</span></div><button class="subtle-button" @click="pollAgentTasks">刷新状态</button></div><div v-for="task in agentTasks" :key="task.id" class="task-card"><div class="task-status" :class="task.status"><span></span>{{ ({ queued: '排队中', running: '执行中', paused: '已暂停', completed: '已完成', failed: '失败' } as Record<string,string>)[task.status] || task.status }}</div><div class="task-card-main"><b>{{ task.title }}</b><small>{{ new Date(task.created_at).toLocaleString() }}</small><p v-if="task.error" class="task-error">{{ task.error }}</p><p v-else-if="task.result" class="task-result">{{ task.result }}</p><p v-else class="task-prompt">{{ task.prompt }}</p></div><button class="task-refresh" @click="refreshAgentTask(task.id)">刷新</button></div></div>
+        <div v-if="agentTasks.length" class="task-panel"><div class="section-heading"><div><h3>Agent 任务</h3><span>任务在独立工作目录中执行，状态自动更新</span></div><button class="subtle-button" @click="pollAgentTasks">刷新状态</button></div><div v-for="task in agentTasks" :key="task.id" class="task-card"><div class="task-status" :class="task.status"><span></span>{{ taskStatusLabel(task.status) }}</div><div class="task-card-main"><b>{{ task.title }}</b><small>{{ new Date(task.created_at).toLocaleString() }}</small><p v-if="task.error" class="task-error">{{ task.error }}</p><p v-else-if="task.result" class="task-result">{{ task.result }}</p><p v-else class="task-prompt">{{ task.prompt }}</p></div><button class="task-refresh" @click="refreshAgentTask(task.id)">刷新</button></div></div>
         <div class="section-heading"><div><h3>项目会话</h3><span>当前项目的历史会话</span></div></div>
         <div class="conversation-list"><button v-for="conversation in conversations" :key="conversation.id" :class="{ active: activeConversationId === conversation.id }" @click="activeConversationId = conversation.id; loadMessages()"><MessageSquarePlus :size="15" /><span>{{ conversation.title }}</span><small>{{ new Date(conversation.updated_at).toLocaleDateString() }}</small></button><div v-if="!conversations.length" class="conversation-empty">发送第一条消息后会自动创建会话</div></div>
-        <div class="notice"><ShieldCheck :size="16" /><span>账号认证与项目数据隔离已启用</span><i>Agent 执行、数据源授权和细粒度权限仍在开发</i></div>
+        <div class="notice"><ShieldCheck :size="16" /><span>账号认证与项目数据隔离已启用</span><i>Agent 沙箱任务已接入；数据源授权、产物版本和细粒度权限仍在开发</i></div>
       </section>
     </main>
   </div>
