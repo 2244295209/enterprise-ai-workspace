@@ -4,7 +4,14 @@ Set-Location $Root
 
 if (-not (Test-Path ".env")) {
   Copy-Item ".env.example" ".env"
-  Write-Host "Created .env from .env.example. Review secrets before production use." -ForegroundColor Yellow
+  $jwt = [Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(48))
+  $bootstrap = [Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(36))
+  $envText = Get-Content ".env" -Raw
+  $envText = $envText.Replace("JWT_SECRET=replace-this-with-a-long-random-secret", "JWT_SECRET=$jwt")
+  $envText = $envText.Replace("BOOTSTRAP_ADMIN_KEY=replace-with-a-random-one-time-bootstrap-key", "BOOTSTRAP_ADMIN_KEY=$bootstrap")
+  [System.IO.File]::WriteAllText((Join-Path $Root ".env"), $envText, [System.Text.UTF8Encoding]::new($false))
+  Write-Host "Created .env and generated local development secrets." -ForegroundColor Green
+  Write-Host "One-time administrator bootstrap key (save it now): $bootstrap" -ForegroundColor Yellow
 }
 
 if (-not (Test-Path "apps/api/.venv")) {
@@ -19,4 +26,5 @@ docker compose up -d postgres
 Start-Process powershell -ArgumentList "-NoExit", "-Command", "Set-Location '$Root/apps/api'; & '$Root/apps/api/.venv/Scripts/python.exe' -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000"
 Start-Process powershell -ArgumentList "-NoExit", "-Command", "Set-Location '$Root/apps/web'; npm run dev"
 Write-Host "API: http://127.0.0.1:8000/health"
+Write-Host "API docs: http://127.0.0.1:8000/docs"
 Write-Host "Web: http://localhost:5173"
