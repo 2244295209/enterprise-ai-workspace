@@ -111,3 +111,9 @@ class ModelProviderOut(BaseModel):
     enabled: bool
     is_default: bool
     created_at: datetime
+
+class ChatTurnOut(BaseModel):
+    user_message: MessageOut
+    assistant_message: MessageOut | None = None
+    warning: str | None = None
+    model: str | None = None
