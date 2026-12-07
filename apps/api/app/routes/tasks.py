@@ -106,13 +106,14 @@ async def create_agent_task(
         raise HTTPException(status_code=400, detail=task.error)
     try:
         workspace.mkdir(parents=True, exist_ok=True)
+        runtime_workspace = Path(settings.openhands_workspace_mount_root) / user.organization_id / project.id / task.id
         runtime_id = await start_agent_conversation(
             task_id=task.id,
             prompt=task.prompt,
             model_id=provider.model_id,
             model_api_key=model_api_key,
             base_url=provider.api_base_url,
-            workspace=workspace,
+            workspace=runtime_workspace,
         )
         task.runtime_conversation_id = runtime_id
         task.status = "running"
