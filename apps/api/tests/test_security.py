@@ -14,3 +14,14 @@ def test_access_token_contains_user_and_organization_scope():
     payload = decode_access_token(token)
     assert payload["sub"] == "user-123"
     assert payload["org"] == "org-456"
+
+
+def test_model_api_key_is_encrypted_at_rest(monkeypatch):
+    from cryptography.fernet import Fernet
+    from app import security
+
+    monkeypatch.setattr(security.settings, "model_encryption_key", Fernet.generate_key().decode("ascii"))
+    secret = "sk-test-model-secret-123456"
+    encrypted = security.encrypt_secret(secret)
+    assert secret not in encrypted
+    assert security.decrypt_secret(encrypted) == secret
