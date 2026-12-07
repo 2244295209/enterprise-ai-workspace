@@ -1,5 +1,6 @@
 from datetime import datetime, timedelta, timezone
 
+from cryptography.fernet import Fernet, InvalidToken
 from jose import JWTError, jwt
 from pwdlib import PasswordHash
 
@@ -28,3 +29,23 @@ def decode_access_token(token: str) -> dict:
         return jwt.decode(token, settings.jwt_secret, algorithms=[ALGORITHM])
     except JWTError as exc:
         raise ValueError("Invalid or expired access token") from exc
+
+
+def _fernet() -> Fernet:
+    if not settings.model_encryption_key:
+        raise RuntimeError("MODEL_ENCRYPTION_KEY is not configured")
+    try:
+        return Fernet(settings.model_encryption_key.encode("ascii"))
+    except (ValueError, TypeError) as exc:
+        raise RuntimeError("MODEL_ENCRYPTION_KEY must be a valid Fernet key") from exc
+
+
+def encrypt_secret(value: str) -> str:
+    return _fernet().encrypt(value.encode("utf-8")).decode("ascii")
+
+
+def decrypt_secret(value: str) -> str:
+    try:
+        return _fernet().decrypt(value.encode("ascii")).decode("utf-8")
+    except (InvalidToken, ValueError) as exc:
+        raise RuntimeError("Unable to decrypt stored model credential") from exc
