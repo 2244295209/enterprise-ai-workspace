@@ -63,3 +63,9 @@ Set-ExecutionPolicy -Scope Process Bypass
 - `GET /api/v1/models`：员工获取本企业已启用模型列表，不包含密钥。
 
 API Key 使用 `MODEL_ENCRYPTION_KEY` 对称加密后存入数据库，密钥本身只保存在服务端环境变量。更换加密密钥前必须先完成数据库凭据迁移，否则既有密文将无法解密。当前测试接口只支持 chat 类型的 OpenAI-compatible `/chat/completions`。
+
+## 多轮 AI 对话
+
+前端发送消息时调用 `POST /api/v1/conversations/{conversation_id}/chat`。服务端先保存用户消息，再读取本企业启用且设为默认的 chat 模型，解密 API Key，通过 OpenAI-compatible `/chat/completions` 接口生成回复，并把助手回复保存为独立消息。每轮最多携带最近 20 条对话消息；没有默认模型或模型服务失败时，用户消息仍会保留，并返回明确提示。
+
+当前这一层是可用的多轮模型对话，不等同于完整 Agent。SQL/Python/文件/浏览器等工具规划执行、任务状态、审批与产物版本还未接入；助手不会假称已执行这些操作。
