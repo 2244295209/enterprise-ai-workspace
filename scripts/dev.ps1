@@ -7,14 +7,18 @@ if (-not (Test-Path ".env")) {
   $rng = [Security.Cryptography.RandomNumberGenerator]::Create()
   $jwtBytes = New-Object byte[] 48
   $bootstrapBytes = New-Object byte[] 36
+  $encryptionBytes = New-Object byte[] 32
   $rng.GetBytes($jwtBytes)
   $rng.GetBytes($bootstrapBytes)
+  $rng.GetBytes($encryptionBytes)
   $rng.Dispose()
   $jwt = [Convert]::ToBase64String($jwtBytes)
   $bootstrap = [Convert]::ToBase64String($bootstrapBytes)
+  $encryptionKey = [Convert]::ToBase64String($encryptionBytes).Replace('+', '-').Replace('/', '_')
   $envText = Get-Content ".env" -Raw
   $envText = $envText.Replace("JWT_SECRET=replace-this-with-a-long-random-secret", "JWT_SECRET=$jwt")
   $envText = $envText.Replace("BOOTSTRAP_ADMIN_KEY=replace-with-a-random-one-time-bootstrap-key", "BOOTSTRAP_ADMIN_KEY=$bootstrap")
+  $envText = $envText.Replace("MODEL_ENCRYPTION_KEY=replace-with-a-Fernet-key-generated-by-the-startup-script", "MODEL_ENCRYPTION_KEY=$encryptionKey")
   [System.IO.File]::WriteAllText((Join-Path $Root ".env"), $envText, [System.Text.UTF8Encoding]::new($false))
   Write-Host "Created .env and generated local development secrets." -ForegroundColor Green
   Write-Host "One-time administrator bootstrap key (save it now): $bootstrap" -ForegroundColor Yellow
