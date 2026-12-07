@@ -15,7 +15,8 @@ class Settings(BaseSettings):
     agent_engine: str = "openhands"
     openhands_base_url: str = "http://localhost:3000"
     openhands_api_key: str = ""
-    openhands_workspace_root: str = "./data/agent-workspaces"
+    openhands_workspace_root: str = "../data/agent-workspaces"
+    openhands_workspace_mount_root: str = "/workspace"
     openhands_task_max_budget_usd: float = 2.0
     file_storage_root: str = "./data/files"
     model_config = SettingsConfigDict(env_file="../../.env", extra="ignore", case_sensitive=False)
