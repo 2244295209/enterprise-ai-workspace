@@ -160,3 +160,7 @@ async def chat_turn(conversation_id: str, payload: MessageCreate, db: Session = 
         db.commit()
         db.refresh(user_message)
         return ChatTurnOut(user_message=user_message, warning="无法连接模型服务，用户消息已保存。", model=provider.model_id)
+    except ValueError:
+        db.commit()
+        db.refresh(user_message)
+        return ChatTurnOut(user_message=user_message, warning="模型服务返回了无法识别的响应，用户消息已保存。", model=provider.model_id)
