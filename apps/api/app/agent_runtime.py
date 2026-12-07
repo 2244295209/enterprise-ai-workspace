@@ -40,6 +40,8 @@ async def start_agent_conversation(
             "tools": [{"name": "terminal"}, {"name": "file_editor"}],
         },
         "workspace": {"working_dir": str(workspace)},
+        "conversation_runtime": "docker",
+        "container": {"memory": "2g", "cpus": 1.0, "browser": False},
         "initial_message": {
             "role": "user",
             "content": [{"type": "text", "text": prompt}],
