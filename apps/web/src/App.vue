@@ -47,7 +47,11 @@ async function authenticate() {
     token.value = result.access_token
     localStorage.setItem('eaiw_access_token', token.value)
     user.value = result.user
-    await loadProjects()
+    try {
+      await loadProjects()
+    } catch (error) {
+      pageError.value = error instanceof Error ? error.message : '项目加载失败'
+    }
   } catch (error) {
     authError.value = error instanceof Error ? error.message : '登录失败'
   } finally {
