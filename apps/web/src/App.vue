@@ -184,7 +184,12 @@ async function newConversation() {
   } catch (error) { pageError.value = error instanceof Error ? error.message : '创建会话失败' }
 }
 
-function taskStatusLabel(status: string) {\n  const labels: Record<string, string> = { queued: '排队中', running: '执行中', paused: '已暂停', completed: '已完成', failed: '失败' }\n  return labels[status] || status\n}\n\nasync function runAgentTask() {
+function taskStatusLabel(status: string) {
+  const labels: Record<string, string> = { queued: '排队中', running: '执行中', paused: '已暂停', completed: '已完成', failed: '失败' }
+  return labels[status] || status
+}
+
+async function runAgentTask() {
   const taskPrompt = prompt.value.trim()
   if (!taskPrompt || busy.value || !activeProjectId.value) return
   busy.value = true
