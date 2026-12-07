@@ -3,8 +3,9 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.dependencies import get_current_user
-from app.models import AuditEvent, Conversation, Message, Project, User
-from app.schemas import ConversationCreate, ConversationOut, MessageCreate, MessageOut, ProjectCreate, ProjectOut, ProjectUpdate
+from app.models import AuditEvent, Conversation, Message, ModelProvider, Project, User
+from app.security import decrypt_secret
+from app.schemas import ChatTurnOut, ConversationCreate, ConversationOut, MessageCreate, MessageOut, ProjectCreate, ProjectOut, ProjectUpdate
 
 router = APIRouter(prefix="/api/v1", tags=["工作空间"])
 
@@ -80,3 +81,82 @@ def create_message(conversation_id: str, payload: MessageCreate, db: Session = D
     db.commit()
     db.refresh(message)
     return message
+
+
+@router.post("/conversations/{conversation_id}/chat", response_model=ChatTurnOut)
+async def chat_turn(conversation_id: str, payload: MessageCreate, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    conversation = owned_conversation(db, conversation_id, user)
+    user_message = Message(
+        organization_id=user.organization_id,
+        conversation_id=conversation.id,
+        role="user",
+        content=payload.content,
+        status="received",
+    )
+    db.add(user_message)
+    conversation.updated_at = user_message.created_at
+    db.flush()
+
+    provider = db.query(ModelProvider).filter(
+        ModelProvider.organization_id == user.organization_id,
+        ModelProvider.model_type == "chat",
+        ModelProvider.enabled.is_(True),
+        ModelProvider.is_default.is_(True),
+    ).first()
+    if provider is None:
+        db.commit()
+        db.refresh(user_message)
+        return ChatTurnOut(user_message=user_message, warning="尚未配置默认对话模型，消息已保存；请管理员先配置模型。")
+
+    try:
+        api_key = decrypt_secret(provider.api_key_encrypted)
+    except RuntimeError:
+        db.commit()
+        db.refresh(user_message)
+        return ChatTurnOut(user_message=user_message, warning="默认模型凭据无法解密，请管理员检查模型加密密钥。")
+
+    history = db.query(Message).filter(
+        Message.conversation_id == conversation.id,
+        Message.organization_id == user.organization_id,
+    ).order_by(Message.created_at.desc()).limit(20).all()
+    history.reverse()
+    messages = [{"role": "system", "content": f"你是企业 AI 工作空间中的中文 AI 助手。当前项目：{conversation.project.name}。请准确回答，不得声称已经执行未实际执行的操作。"}]
+    messages.extend({"role": item.role if item.role in ("user", "assistant") else "user", "content": item.content} for item in history)
+
+    url = provider.api_base_url.rstrip("/") + "/chat/completions"
+    request_payload = {"model": provider.model_id, "messages": messages, "stream": False}
+    try:
+        import httpx
+        async with httpx.AsyncClient(timeout=httpx.Timeout(90.0, connect=10.0)) as client:
+            response = await client.post(url, json=request_payload, headers={"Authorization": f"Bearer {api_key}"})
+        if not response.is_success:
+            db.commit()
+            db.refresh(user_message)
+            return ChatTurnOut(user_message=user_message, warning=f"模型服务调用失败（HTTP {response.status_code}），用户消息已保存。", model=provider.model_id)
+        data = response.json()
+        answer = data.get("choices", [{}])[0].get("message", {}).get("content")
+        if not answer:
+            db.commit()
+            db.refresh(user_message)
+            return ChatTurnOut(user_message=user_message, warning="模型服务未返回有效文本，用户消息已保存。", model=provider.model_id)
+        assistant_message = Message(
+            organization_id=user.organization_id,
+            conversation_id=conversation.id,
+            role="assistant",
+            content=str(answer),
+            status="complete",
+        )
+        db.add(assistant_message)
+        conversation.updated_at = assistant_message.created_at
+        db.commit()
+        db.refresh(user_message)
+        db.refresh(assistant_message)
+        return ChatTurnOut(user_message=user_message, assistant_message=assistant_message, model=provider.model_id)
+    except httpx.TimeoutException:
+        db.commit()
+        db.refresh(user_message)
+        return ChatTurnOut(user_message=user_message, warning="模型服务响应超时，用户消息已保存。", model=provider.model_id)
+    except httpx.RequestError:
+        db.commit()
+        db.refresh(user_message)
+        return ChatTurnOut(user_message=user_message, warning="无法连接模型服务，用户消息已保存。", model=provider.model_id)
