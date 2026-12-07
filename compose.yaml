@@ -17,14 +17,35 @@ services:
       interval: 5s
       timeout: 3s
       retries: 20
+  openhands-docker:
+    image: docker:29-dind
+    container_name: eaiw-agent-sandbox-docker
+    profiles: ["agent"]
+    privileged: true
+    restart: unless-stopped
+    command: ["--host=tcp://0.0.0.0:2375", "--tls=false"]
+    environment:
+      DOCKER_TLS_CERTDIR: ""
+    volumes:
+      - ./data/agent-workspaces:/workspace
+      - docker_dind_data:/var/lib/docker
+    healthcheck:
+      test: ["CMD", "docker", "info"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
   openhands-agent-server:
     image: ghcr.io/openhands/agent-server:latest-python
     container_name: eaiw-openhands-agent-server
     profiles: ["agent"]
     restart: unless-stopped
+    depends_on:
+      openhands-docker:
+        condition: service_healthy
     environment:
       OH_SESSION_API_KEYS_0: ${OPENHANDS_API_KEY:?Set OPENHANDS_API_KEY in .env}
       OH_SECRET_KEY: ${OPENHANDS_SECRET_KEY:?Set OPENHANDS_SECRET_KEY in .env}
+      DOCKER_HOST: tcp://openhands-docker:2375
     ports:
       - "127.0.0.1:3000:8000"
     volumes:
