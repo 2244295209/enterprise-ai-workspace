@@ -4,8 +4,14 @@ Set-Location $Root
 
 if (-not (Test-Path ".env")) {
   Copy-Item ".env.example" ".env"
-  $jwt = [Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(48))
-  $bootstrap = [Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(36))
+  $rng = [Security.Cryptography.RandomNumberGenerator]::Create()
+  $jwtBytes = New-Object byte[] 48
+  $bootstrapBytes = New-Object byte[] 36
+  $rng.GetBytes($jwtBytes)
+  $rng.GetBytes($bootstrapBytes)
+  $rng.Dispose()
+  $jwt = [Convert]::ToBase64String($jwtBytes)
+  $bootstrap = [Convert]::ToBase64String($bootstrapBytes)
   $envText = Get-Content ".env" -Raw
   $envText = $envText.Replace("JWT_SECRET=replace-this-with-a-long-random-secret", "JWT_SECRET=$jwt")
   $envText = $envText.Replace("BOOTSTRAP_ADMIN_KEY=replace-with-a-random-one-time-bootstrap-key", "BOOTSTRAP_ADMIN_KEY=$bootstrap")
