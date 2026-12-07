@@ -24,4 +24,4 @@ async def health():
 
 @app.get("/api/v1/system/info", tags=["系统"])
 async def system_info():
-    return {"name": settings.app_name, "environment": settings.app_env, "agent_engine": settings.agent_engine, "features": {"projects": "persisted", "persistent_conversations": "persisted", "artifacts": "planned", "model_gateway": "adapter-ready"}}
+    return {"name": settings.app_name, "environment": settings.app_env, "agent_engine": settings.agent_engine, "features": {"projects": "persisted", "persistent_conversations": "persisted", "agent_tasks": "openhands-docker-sandbox", "artifacts": "planned", "model_gateway": "openai-compatible"}}
