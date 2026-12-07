@@ -117,3 +117,24 @@ class ChatTurnOut(BaseModel):
     assistant_message: MessageOut | None = None
     warning: str | None = None
     model: str | None = None
+
+
+class AgentTaskCreate(BaseModel):
+    title: str = Field(min_length=1, max_length=200)
+    prompt: str = Field(min_length=1, max_length=20000)
+    conversation_id: str | None = None
+
+
+class AgentTaskOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: str
+    project_id: str
+    conversation_id: str | None
+    title: str
+    prompt: str
+    status: str
+    result: str
+    error: str
+    created_at: datetime
+    started_at: datetime | None
+    finished_at: datetime | None
