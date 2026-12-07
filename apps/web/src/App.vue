@@ -6,6 +6,7 @@ type User = { id: string; email: string; display_name: string; is_admin: boolean
 type Project = { id: string; name: string; description: string; archived: boolean; created_at: string; updated_at: string }
 type Conversation = { id: string; project_id: string; title: string; created_at: string; updated_at: string }
 type Message = { id: string; conversation_id: string; role: string; content: string; status: string; created_at: string }
+type ModelConfig = { id: string; name: string; provider: string; api_base_url: string; model_id: string; model_type: string; enabled: boolean; is_default: boolean; created_at: string }
 
 const API = import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8000'
 const token = ref(localStorage.getItem('eaiw_access_token') || '')
@@ -22,6 +23,11 @@ const activeConversationId = ref('')
 const prompt = ref('')
 const busy = ref(false)
 const pageError = ref('')
+const showModelSettings = ref(false)
+const modelConfigs = ref<ModelConfig[]>([])
+const modelForm = ref({ name: '', provider: 'OpenAI-compatible', api_base_url: 'https://api.openai.com/v1', model_id: '', model_type: 'chat', api_key: '', enabled: true, is_default: false })
+const modelBusy = ref(false)
+const modelNotice = ref('')
 const activeProject = computed(() => projects.value.find(p => p.id === activeProjectId.value) ?? null)
 const activeConversation = computed(() => conversations.value.find(c => c.id === activeConversationId.value) ?? null)
 
@@ -57,6 +63,42 @@ async function authenticate() {
   } finally {
     authBusy.value = false
   }
+}
+
+async function openModelSettings() {
+  showModelSettings.value = true
+  modelNotice.value = ''
+  try { modelConfigs.value = await request<ModelConfig[]>('/api/v1/admin/models') }
+  catch (error) { modelNotice.value = error instanceof Error ? error.message : '无法加载模型配置' }
+}
+
+async function saveModel() {
+  modelBusy.value = true
+  modelNotice.value = ''
+  try {
+    await request<ModelConfig>('/api/v1/admin/models', { method: 'POST', body: JSON.stringify(modelForm.value) })
+    modelForm.value = { ...modelForm.value, name: '', model_id: '', api_key: '', is_default: false }
+    modelConfigs.value = await request<ModelConfig[]>('/api/v1/admin/models')
+    modelNotice.value = '模型配置已保存，密钥已加密存储。'
+  } catch (error) { modelNotice.value = error instanceof Error ? error.message : '保存失败' }
+  finally { modelBusy.value = false }
+}
+
+async function testModel(id: string) {
+  modelNotice.value = '正在测试模型连接…'
+  try {
+    const result = await request<{ success: boolean; message?: string; response_preview?: string }>(`/api/v1/admin/models/${id}/test`, { method: 'POST' })
+    modelNotice.value = result.success ? `连接成功：${result.response_preview || '模型已响应'}` : (result.message || '模型连接失败')
+  } catch (error) { modelNotice.value = error instanceof Error ? error.message : '测试失败' }
+}
+
+async function deleteModel(id: string) {
+  if (!window.confirm('确定删除该模型配置吗？')) return
+  try {
+    await request<void>(`/api/v1/admin/models/${id}`, { method: 'DELETE' })
+    modelConfigs.value = await request<ModelConfig[]>('/api/v1/admin/models')
+    modelNotice.value = '模型配置已删除。'
+  } catch (error) { modelNotice.value = error instanceof Error ? error.message : '删除失败' }
 }
 
 function logout() {
@@ -192,7 +234,7 @@ onMounted(async () => {
       <div class="sidebar-bottom">
         <button class="nav-item"><Database :size="17" />数据源（开发中）</button>
         <button class="nav-item"><ShieldCheck :size="17" />安全与权限</button>
-        <button class="nav-item"><Settings2 :size="17" />设置</button>
+        <button v-if="user?.is_admin" class="nav-item" @click="openModelSettings"><Settings2 :size="17" />模型与设置</button>
         <div class="user-card"><div class="user-avatar">{{ user?.display_name?.slice(0,1) || '管' }}</div><div><b>{{ user?.display_name }}</b><small>{{ user?.is_admin ? '企业管理员' : '企业成员' }}</small></div><button class="logout-button" title="退出登录" @click="logout"><LogOut :size="15" /></button></div>
       </div>
     </aside>
