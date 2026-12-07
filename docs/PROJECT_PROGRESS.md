@@ -63,6 +63,13 @@
 - 新增 `docs/PROJECT_PROGRESS.md`：按日期记录工作、完成状态、未验证项和后续计划。
 - 状态：本次文档提交后完成。
 
+**任务 G：核查 Soybean Admin 固定版本的真实工程结构**
+
+- 核对官方固定 commit 的 package.json、pnpm-workspace.yaml 和源码树。
+- 确认上游是 pnpm 12 + Vite Plus + Vue 3 + Pinia 4 + Vue Router 5 的多包 workspace，并依赖多个 @sa/* workspace 包。
+- 明确迁移必须整体处理 workspace、CI submodule checkout、开发脚本和 Tauri 路径，不能简单把模板当作 npm 依赖。
+- 状态：静态核查完成；尚未完成模板工程迁移。
+
 ## 3. 当前代码完成与未完成边界
 
 ### 已有代码（静态确认存在）
